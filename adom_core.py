@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""ADOM 3.3.4 save files: format, checksums, backups. No user interface here.
+
+Set ADOM_SAVEDG if your savedg folder is elsewhere, ADOM_SLOTS to move the
+backup folder (default ~/adom_slots).
+"""
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import time
+import zlib
+from collections import namedtuple
+from pathlib import Path
+
+HOME = Path.home()
+CANDIDATES = [
+    HOME / "Documents/ADOM/adom_steam/savedg",            # Windows, Steam
+    HOME / "OneDrive/Documents/ADOM/adom_steam/savedg",   # Windows + OneDrive
+    HOME / "Documents/ADOM/adom_dat/savedg",              # Windows, free version
+    HOME / ".adom.steam/savedg",                          # Linux / old macOS
+    HOME / "Library/ADOM/adom_steam/savedg",              # macOS
+    HOME / ".adom.data/savedg",                           # Linux, classic
+]
+SLOTS = Path(os.environ.get("ADOM_SLOTS", HOME / "adom_slots"))
+UNDO = "undo (before last load)"
+EDIT_BACKUP = "edit backup "
+EDIT_BACKUPS_KEPT = 3
+
+
+def find_savedg():
+    env = os.environ.get("ADOM_SAVEDG")
+    if env:
+        return Path(env)
+    found = [p for p in CANDIDATES if p.is_dir()]
+    if not found:
+        raise SystemExit("savedg folder not found. Set ADOM_SAVEDG to its path.")
+    return max(found, key=lambda p: p.stat().st_mtime)
+
+
+SAVEDG = find_savedg()
+watcher_skip = threading.Event()       # set whenever this code itself wrote save files
+
+
+# ---------------------------------------------------------------- save format
+# Offsets and checksums follow savadomer (https://gitlab.com/mikesc/savadomer).
+
+Field = namedtuple("Field", "label offset fmt low high")
+
+ATTRS = ["Strength", "Learning", "Willpower", "Dexterity", "Toughness",
+         "Charisma", "Appearance", "Mana", "Perception"]
+ATTR_NOW, ATTR_MAX, ATTR_HISTORY, ATTR_MARKS = 4121190, 4121226, 4121262, 4121334
+ATTR_ROWS = [(Field(a, ATTR_NOW + 4 * i, "i", 1, 99),
+              Field(a + " max", ATTR_MAX + 4 * i, "i", 1, 99)) for i, a in enumerate(ATTRS)]
+OTHER_ROWS = [
+    (Field("Alignment stones", 4759466, "i", -10000, 6000),),
+    (Field("Piety chaotic", 4759470, "q", -10**9, 10**9),),
+    (Field("Piety neutral", 4759478, "q", -10**9, 10**9),),
+    (Field("Piety lawful", 4759486, "q", -10**9, 10**9),),
+    (Field("Base speed", 4760165, "i", 1, 500),),
+    (Field("Base HP", 4120864, "i", 0, 9999),),
+    (Field("Base PP", 4759354, "i", 0, 9999),),
+    (Field("Carrying capacity", 4759358, "I", 0, 10**6),),
+]
+ROWS = ATTR_ROWS + OTHER_ROWS
+
+NAME, DUNGEON, LEVEL_NO = 16, 41, 43
+PC_LEVEL, TURN, EXP = 4121084, 4121086, 4121122
+LVL_VISITED, LVNF_SIZE = 4080045, 125
+STARTING_PIETY, CORRUPTION, CATS = 4759494, 4759946, 4759522
+SAVE_COUNT, IS_CROWNED, BIRTH_OMEN = 4759910, 4759918, 4760125
+
+VERSIONS = {"ADOM": 2, "PLYR": 0x1e, "GMCP": 2, "LVMP": 2}
+SECTIONS = (["ADOM", "PLYR"] + ["LVNF"] * 5100
+            + ["GMCP", "GDSD", "GEVT", "GIVD", "GSPD", "GITD", "GSKD", "GMTP",
+               "GMST", "GBSS", "GMAS", "AMMY", "GCHD", "GRLG", "GWPS"]
+            + ["WPNS"] * 19 + ["GHNT", "ALVL"])
+CHECKSUM_SIZE = 20
+
+
+class SaveError(Exception):
+    pass
+
+
+def section_tag(name):
+    return name.encode() + struct.pack("<I", VERSIONS.get(name, 1))
+
+
+def find_sections(d):
+    found, pos = {}, 0
+    for i, name in enumerate(SECTIONS):
+        start = 0 if i == 0 else pos + (LVNF_SIZE if SECTIONS[i - 1] == "LVNF" else 8)
+        pos = d.find(section_tag(name), start)
+        if pos < 0:
+            raise SaveError(f"section {name} not found")
+        found.setdefault(name, []).append(pos)
+    found["LVMP"] = []
+    while (pos := d.find(section_tag("LVMP"), pos + 8)) >= 0:
+        found["LVMP"].append(pos)
+        for name in ("LITS", "LMST", "MAIV"):
+            pos = d.find(section_tag(name), pos + 8)
+            if pos < 0:
+                raise SaveError(f"section {name} not found")
+    return found
+
+
+def checksum_ranges(d):
+    """(start, end, xor) for every checksum; its 20 bytes are stored at end."""
+    s = find_sections(d)
+    ranges = [(0, s["GIVD"][0] - CHECKSUM_SIZE, 0xaef0ffa0),
+              (s["GIVD"][0], s["GMTP"][0] - CHECKSUM_SIZE, 0x12345678)]
+    maps = s["LVMP"]
+    here = struct.unpack_from("<HH", d, DUNGEON)          # dungeon, level
+    start, n, xor = s["GMTP"][0], 0, 0
+    for dng in range(1, 51):
+        for lvl in range(100):
+            visited = struct.unpack_from("<I", d, LVL_VISITED + 400 * dng + 4 * lvl)[0]
+            kind = struct.unpack_from("<i", d, s["LVNF"][dng * 100 + lvl] + 8)[0]
+            if visited or (kind in (0x41, 0x42, 0x80) and (dng, lvl) == here):
+                if n:
+                    if n >= len(maps):
+                        raise SaveError("more visited levels than level maps")
+                    ranges.append((start, maps[n] - CHECKSUM_SIZE, xor))
+                    start = maps[n]
+                n += 1
+                xor = (kind * dng * lvl) & 0xFFFFFFFF
+    if n != len(maps):
+        raise SaveError(f"{len(maps)} level maps but {n} visited levels")
+    end = len(d) - CHECKSUM_SIZE
+    ranges += [(start, end - 2 * CHECKSUM_SIZE, xor),
+               (end - CHECKSUM_SIZE, end - CHECKSUM_SIZE, 0x05afc241),
+               (end, end, 0)]
+    return ranges
+
+
+def checksums(d):
+    """[(position, correct value, stored value)] for every checksum."""
+    ranges = checksum_ranges(d)
+    result, crc = [], 0xFFFFFFFF
+    for i, (start, end, xor) in enumerate(ranges):
+        crc = ~zlib.crc32(d[start:end], ~crc & 0xFFFFFFFF) & 0xFFFFFFFF   # raw CRC-32 step
+        crc ^= xor
+        if i == len(ranges) - 1:
+            crc = ~crc & 0xFFFFFFFF
+        result.append((end, crc, struct.unpack_from("<I", d, end + 16)[0]))
+        crc ^= xor
+    return result
+
+
+def fix_checksums(d):
+    for pos, crc, _ in checksums(d):
+        m1 = crc // 50
+        m2 = (m1 - crc) & 0xFFFFFFFF
+        m3 = (m1 * m2) & 0xFFFFFFFF
+        struct.pack_into("<5I", d, pos, m1, m2, m3, m3 ^ m2, crc)
+
+
+def bad_checksums(d):
+    return sum(1 for _, crc, stored in checksums(d) if crc != stored)
+
+
+class Save:
+    def __init__(self, path):
+        self.path = path
+        self.data = bytearray(path.read_bytes())
+        if self.data[:4] != b"ADOM" or self.data[8:12] != b"PLYR":
+            raise SaveError("not an ADOM save")
+
+    def get(self, f):
+        return struct.unpack_from("<" + f.fmt, self.data, f.offset)[0]
+
+    def set(self, f, value):
+        struct.pack_into("<" + f.fmt, self.data, f.offset, value)
+
+    def num(self, offset, fmt="i"):
+        return struct.unpack_from("<" + fmt, self.data, offset)[0]
+
+    @property
+    def name(self):
+        return self.data[NAME:NAME + 13].split(b"\0")[0].decode("latin-1")
+
+
+def peek(path):
+    """Name, level and turn without reading the whole file."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(NAME + 13)
+            f.seek(PC_LEVEL)
+            level, turn = struct.unpack("<hi", f.read(6))
+    except (OSError, struct.error):
+        return None
+    if head[:4] != b"ADOM":
+        return None
+    return head[NAME:].split(b"\0")[0].decode("latin-1"), level, turn
+
+
+def apply_changes(save, changes):
+    """changes: {Field: value}. Keeps the attribute change history in step."""
+    for i, (now, top) in enumerate(ATTR_ROWS):
+        if now in changes:
+            delta = changes[now] - save.get(now)
+            history = ATTR_HISTORY + 4 * i
+            struct.pack_into("<i", save.data, history, save.num(history) + delta)
+    for f, value in changes.items():
+        save.set(f, value)
+    fix_checksums(save.data)
+
+
+# ---------------------------------------------------------------- files
+
+def is_game(f):
+    return f.suffix == ".svg" or f.suffix.startswith(".au")
+
+
+def files_of(folder, char):
+    """All files of one character: Name.svg, Name.bak, Name.au1 ..."""
+    return [f for f in folder.iterdir() if f.is_file() and f.stem == char]
+
+
+def live_save(char):
+    path = SAVEDG / f"{char}.svg"
+    return path if path.is_file() else None
+
+
+def newest_game(folder):
+    games = [f for f in folder.iterdir() if f.is_file() and is_game(f)]
+    return max(games, key=lambda f: f.stat().st_mtime) if games else None
+
+
+def characters():
+    names = {f.stem for f in SAVEDG.iterdir() if is_game(f) or f.suffix == ".bak"}
+    if SLOTS.is_dir():
+        names |= {c.name for c in SLOTS.iterdir() if c.is_dir() and backups(c.name)}
+    return sorted(names, key=str.lower)
+
+
+def backups(char):
+    """Backups of one character, newest first."""
+    folder = SLOTS / char
+    if not folder.is_dir():
+        return []
+    found = [s for s in folder.iterdir() if s.is_dir() and not s.name.startswith(".")]
+    return sorted(found, key=lambda s: s.stat().st_mtime, reverse=True)
+
+
+def stamp(path):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime))
+
+
+def default_name():
+    return time.strftime("%Y-%m-%d %H-%M-%S")
+
+
+def clean(name):
+    return "".join(c for c in name if c.isalnum() or c in "-_ ()").strip()
+
+
+def store(char, name):
+    """Copy the character's game files into a backup, replacing one of the same name."""
+    files = files_of(SAVEDG, char)
+    if not files:
+        raise SaveError("nothing to back up; did the game write a save yet?")
+    dest = SLOTS / char / name
+    temp = SLOTS / char / ".temp"
+    shutil.rmtree(temp, ignore_errors=True)
+    temp.mkdir(parents=True)
+    for f in files:
+        shutil.copy2(f, temp / f.name)
+    shutil.rmtree(dest, ignore_errors=True)
+    temp.rename(dest)
+    os.utime(dest)
+    watcher_skip.set()
+    return dest
+
+
+def load(slot):
+    char = slot.parent.name
+    # Read the backup first, so the undo copy below cannot disturb it.
+    data = [(f.name, f.read_bytes(), f.stat().st_mtime, is_game(f))
+            for f in slot.iterdir() if f.is_file()]
+    if files_of(SAVEDG, char):
+        store(char, UNDO)
+        for f in files_of(SAVEDG, char):
+            f.unlink()
+    for name, content, mtime, _ in data:
+        (SAVEDG / name).write_bytes(content)
+        os.utime(SAVEDG / name, (mtime, mtime))
+    games = [d for d in data if d[3]]
+    if games:          # a newer autosave becomes the game ADOM loads
+        newest = max(games, key=lambda d: d[2])
+        (SAVEDG / f"{char}.svg").write_bytes(newest[1])
+    watcher_skip.set()
+
+
+def set_change(save, changes, f, value):
+    """Record one edit in changes ({Field: value}); keeps each max >= its current value."""
+    if not f.low <= value <= f.high:
+        raise SaveError(f"{f.label} must be {f.low} to {f.high}.")
+    if value == save.get(f):
+        changes.pop(f, None)
+    else:
+        changes[f] = value
+    for now, top in ATTR_ROWS:
+        current = changes.get(now, save.get(now))
+        if current > changes.get(top, save.get(top)):
+            changes[top] = current
+
+
+def save_edits(save, changes):
+    """Back up, write, check. Returns the backup's name. Restores it on failure."""
+    char = save.path.stem
+    if not live_save(char):
+        raise SaveError("the live save is gone (ADOM opened it?); nothing written")
+    backup = store(char, EDIT_BACKUP + default_name())
+    for old in [b for b in backups(char) if b.name.startswith(EDIT_BACKUP)][EDIT_BACKUPS_KEPT:]:
+        shutil.rmtree(old)
+    apply_changes(save, changes)
+    temp = save.path.with_name(save.path.name + ".tmp")
+    temp.write_bytes(save.data)
+    temp.replace(save.path)
+    watcher_skip.set()
+    written = Save(save.path)
+    wrong = [f.label for f, v in changes.items() if written.get(f) != v]
+    if wrong or bad_checksums(written.data):
+        shutil.copy2(backup / save.path.name, save.path)
+        raise SaveError("check after writing failed; the save was restored from " + backup.name)
+    return backup.name
+
+
+def rename_backup(slot, name):
+    name = clean(name)
+    if not name or name == slot.name:
+        return slot
+    dest = slot.with_name(name)
+    # samefile: allows changing only upper/lower case on a Mac
+    if dest.exists() and not dest.samefile(slot):
+        raise SaveError(f"a backup called '{name}' already exists")
+    slot.rename(dest)
+    return dest
+
+
+def open_folder():
+    if os.name == "nt":
+        os.startfile(SAVEDG)
+    else:
+        subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(SAVEDG)])
+
+
+def save_times():
+    """{character: newest save file time}, or None while the game is rotating files."""
+    result = {}
+    try:
+        for f in SAVEDG.iterdir():
+            if is_game(f):
+                result[f.stem] = max(result.get(f.stem, 0), f.stat().st_mtime)
+    except FileNotFoundError:
+        return None
+    return result
