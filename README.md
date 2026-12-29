@@ -37,7 +37,9 @@ Click a row to open that character. `a` turns autosave capture on or off: while 
 | Rename `n` | Rename the ticked backup. |
 | Delete `x` | Delete all ticked backups, after confirming. |
 
-**Details** shows the attributes (current, max, training marks), alignment stones, piety for each god, base speed, base HP and PP, carrying capacity, and read-only extras: starting piety, corruption points, cats killed, crowned status, birth omen.
+**Details** shows the attributes (current, max, training marks), alignment stones, piety for each god, base speed, base HP and PP, carrying capacity, intrinsics, and read-only extras: starting piety, corruption points, cats killed, crowned status, birth omen.
+
+Below the tables is the **intrinsics** list (fire resistance, lucky, see invisible and so on). The ones the character has are ticked in green. Click one to add or remove it.
 
 Click a value to edit it. Changed values show in yellow as `old → new`. Save `s` writes them, Discard `d` drops them, and leaving with unsaved changes asks first.
 

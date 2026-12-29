@@ -66,6 +66,19 @@ OTHER_ROWS = [
 ]
 ROWS = ATTR_ROWS + OTHER_ROWS
 
+# one bit per intrinsic, in this order
+INTRINSICS = [
+    "fire resistance", "poison resistance", "cold resistance", "acid resistance",
+    "lucky", "fate smile", "bad luck", "sleep resistance", "petrify resistance",
+    "doomed", "random teleportation", "invisibility", "teleportation control",
+    "stun resistance", "deathray resistance", "paralysis resistance", "shock resistance",
+    "see invisible", "fire immunity", "acid immunity", "cold immunity", "shock immunity",
+    "water breathing", "enemy of undead", "confusion resistance", "disease resistance",
+    "disease immunity",
+]
+INTRINSIC_FLAGS = Field("Intrinsics", 4759394, "I", 0, 0xFFFFFFFF)
+KNOWN_INTRINSICS = (1 << len(INTRINSICS)) - 1
+
 NAME, DUNGEON, LEVEL_NO = 16, 41, 43
 PC_LEVEL, TURN, EXP = 4121084, 4121086, 4121122
 LVL_VISITED, LVNF_SIZE = 4080045, 125

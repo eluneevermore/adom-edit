@@ -298,6 +298,10 @@ class Details(Screen):
         with VerticalScroll():
             yield ClickTable(id="attrs", cursor_type="cell")
             yield ClickTable(id="other", cursor_type="cell")
+            yield Label("Intrinsics" + (" (tick to add, untick to remove)" if self.editable else ""),
+                        id="intrinsics-title")
+            yield SelectionList(id="intrinsics", disabled=not self.editable)
+            yield Static(id="intrinsics-pending")
             start = [s.num(core.STARTING_PIETY + 8 * i, "q") for i in range(3)]
             yield Static(f"Starting piety C/N/L {start[0]}/{start[1]}/{start[2]}, "
                          f"corruption points {s.num(core.CORRUPTION, 'q')}, "
@@ -325,6 +329,26 @@ class Details(Screen):
         other.add_column("Value", key="value", width=2 * VALUE_WIDTH)
         for i, (f,) in enumerate(core.OTHER_ROWS):
             other.add_row(f.label, self.cell(f), key=str(i))
+        self.fill_intrinsics()
+
+    def flags(self):
+        return self.changes.get(core.INTRINSIC_FLAGS, self.save.get(core.INTRINSIC_FLAGS))
+
+    def fill_intrinsics(self):
+        flags = self.flags()
+        box = self.query_one("#intrinsics", SelectionList)
+        box.clear_options()
+        box.add_options([Selection(name, i, bool(flags >> i & 1))
+                         for i, name in enumerate(core.INTRINSICS)])
+
+    def on_selection_list_selected_changed(self, event):
+        if event.selection_list.id != "intrinsics":
+            return
+        unknown = self.flags() & ~core.KNOWN_INTRINSICS        # keep bits we have no name for
+        flags = sum(1 << i for i in event.selection_list.selected) | unknown
+        if flags != self.flags():
+            core.set_change(self.save, self.changes, core.INTRINSIC_FLAGS, flags)
+            self.redraw()
 
     def cell(self, f):
         old = self.save.get(f)
@@ -340,6 +364,12 @@ class Details(Screen):
         other = self.query_one("#other", DataTable)
         for i, (f,) in enumerate(core.OTHER_ROWS):
             other.update_cell(str(i), "value", self.cell(f))
+        old, new = self.save.get(core.INTRINSIC_FLAGS), self.flags()
+        added = [n for i, n in enumerate(core.INTRINSICS) if (new & ~old) >> i & 1]
+        removed = [n for i, n in enumerate(core.INTRINSICS) if (old & ~new) >> i & 1]
+        pending = [f"+ {n}" for n in added] + [f"- {n}" for n in removed]
+        self.query_one("#intrinsics-pending", Static).update(
+            Text("Pending: " + ", ".join(pending), style="bold yellow") if pending else "")
         self.sub_title = f"{len(self.changes)} unsaved change(s)" if self.changes else ""
 
     def on_data_table_cell_selected(self, event):
@@ -390,6 +420,7 @@ class Details(Screen):
     def action_discard(self):
         if self.changes:
             self.changes.clear()
+            self.fill_intrinsics()
             self.redraw()
             self.notify("Changes discarded.")
 
@@ -414,6 +445,15 @@ class Manager(App):
     DataTable { height: auto; margin: 0 1 1 1; }
     Character > Label { padding: 1 1 0 1; }
     SelectionList { height: 1fr; margin: 0 1; }
+    #intrinsics { height: auto; margin: 0 1; }
+    SelectionList > .selection-list--button,
+    SelectionList > .selection-list--button-highlighted { color: $panel; background: $panel; }
+    SelectionList > .selection-list--button-selected,
+    SelectionList > .selection-list--button-selected-highlighted {
+        color: $background; background: $success; text-style: bold;
+    }
+    #intrinsics-title { padding: 0 1; text-style: bold; }
+    #intrinsics-pending { padding: 0 1; }
     """
 
     def __init__(self):
