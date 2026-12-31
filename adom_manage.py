@@ -286,6 +286,7 @@ class Details(Screen):
     def __init__(self, save, editable):
         super().__init__()
         self.save, self.editable, self.changes = save, editable, {}
+        self.weapons, self.spells = core.weapon_skills(save), core.spells(save)
 
     def compose(self) -> ComposeResult:
         s = self.save
@@ -307,10 +308,12 @@ class Details(Screen):
                     yield Static(id="intrinsics-pending")
             with TabPane("Skills & spells", id="tab-skills"):
                 with VerticalScroll():
-                    yield Label("Weapon skills", classes="section")
-                    yield DataTable(id="weapons", cursor_type="row", zebra_stripes=True)
-                    yield Label("Spells", classes="section")
-                    yield DataTable(id="spells", cursor_type="row", zebra_stripes=True)
+                    yield Label("Weapon skills" + (" (click a level or hits value to edit)"
+                                                   if self.editable else ""), classes="section")
+                    yield ClickTable(id="weapons", cursor_type="cell", zebra_stripes=True)
+                    yield Label("Spells" + (" (click memory or level to edit)" if self.editable else ""),
+                                classes="section")
+                    yield ClickTable(id="spells", cursor_type="cell", zebra_stripes=True)
             with TabPane("Kills", id="tab-kills"):
                 with VerticalScroll():
                     yield Static(id="kill-summary", classes="section")
@@ -345,15 +348,24 @@ class Details(Screen):
         self.fill_info()
 
     def fill_info(self):
-        """The read-only tabs."""
+        """The other tabs."""
         weapons = self.query_one("#weapons", DataTable)
-        weapons.add_columns("Skill", "Level", "Hits", "Next level at")
-        for name, level, hits, needed in core.weapon_skills(self.save):
-            weapons.add_row(name, level, hits, "" if needed is None else needed)
+        weapons.add_column("Skill", key="label")
+        weapons.add_column("Level", key="level", width=VALUE_WIDTH)
+        weapons.add_column("Hits", key="hits", width=VALUE_WIDTH)
+        weapons.add_column("Next level at", key="next")
+        for i, (name, level, hits, needed) in enumerate(self.weapons):
+            weapons.add_row(name, self.cell(level), self.cell(hits),
+                            "" if needed is None else needed, key=str(i))
         spells = self.query_one("#spells", DataTable)
-        spells.add_columns("Spell", "Memory", "Level", "To next level")
-        for row in core.spells(self.save) or [("(none)", "", "", "")]:
-            spells.add_row(*row)
+        spells.add_column("Spell", key="label")
+        spells.add_column("Memory", key="memory", width=VALUE_WIDTH)
+        spells.add_column("Level", key="level", width=VALUE_WIDTH)
+        spells.add_column("To next level", key="next")
+        for i, (name, memory, level, to_next) in enumerate(self.spells):
+            spells.add_row(name, self.cell(memory), self.cell(level), to_next, key=str(i))
+        if not self.spells:
+            spells.add_row("(none)", "", "", "")
         first, killed = core.kills(self.save)
         total = sum(count for _, count in killed)
         self.query_one("#kill-summary", Static).update(
@@ -401,6 +413,14 @@ class Details(Screen):
         other = self.query_one("#other", DataTable)
         for i, (f,) in enumerate(core.OTHER_ROWS):
             other.update_cell(str(i), "value", self.cell(f))
+        weapons = self.query_one("#weapons", DataTable)
+        for i, (_, level, hits, _) in enumerate(self.weapons):
+            weapons.update_cell(str(i), "level", self.cell(level))
+            weapons.update_cell(str(i), "hits", self.cell(hits))
+        spells = self.query_one("#spells", DataTable)
+        for i, (_, memory, level, _) in enumerate(self.spells):
+            spells.update_cell(str(i), "memory", self.cell(memory))
+            spells.update_cell(str(i), "level", self.cell(level))
         old, new = self.save.get(core.INTRINSIC_FLAGS), self.flags()
         added = [n for i, n in enumerate(core.INTRINSICS) if (new & ~old) >> i & 1]
         removed = [n for i, n in enumerate(core.INTRINSICS) if (old & ~new) >> i & 1]
@@ -413,14 +433,18 @@ class Details(Screen):
         if not self.editable:
             self.notify("Read-only. Reload this backup to edit it.", severity="warning")
             return
-        row, column = int(event.cell_key.row_key.value), event.cell_key.column_key.value
-        if event.data_table.id == "attrs":
-            if column == "marks":
-                self.notify("Training marks are view-only.", severity="warning")
-                return
-            self.edit(core.ATTR_ROWS[row][1 if column == "max" else 0])
-        else:
-            self.edit(core.OTHER_ROWS[row][0])
+        key, column = event.cell_key.row_key.value, event.cell_key.column_key.value
+        table = event.data_table.id
+        if table == "attrs" and column != "marks":
+            self.edit(core.ATTR_ROWS[int(key)][1 if column == "max" else 0])
+        elif table == "other":
+            self.edit(core.OTHER_ROWS[int(key)][0])
+        elif table == "weapons" and column in ("level", "hits"):
+            self.edit(self.weapons[int(key)][1 if column == "level" else 2])
+        elif table == "spells" and column in ("memory", "level") and key is not None:
+            self.edit(self.spells[int(key)][1 if column == "memory" else 2])
+        elif column != "label":
+            self.notify("That column is view-only.", severity="warning")
 
     @work
     async def edit(self, f):

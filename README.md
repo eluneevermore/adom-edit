@@ -41,11 +41,11 @@ Click a row to open that character. `a` turns autosave capture on or off: while 
 **Details** has four tabs:
 
 - **Stats** (editable): attributes (current, max, training marks), alignment stones, piety for each god, base speed, base HP and PP, carrying capacity, and intrinsics.
-- **Skills & spells**: weapon skill levels, hits and the hits needed for the next level; spells with memory, level and progress to the next level.
+- **Skills & spells** (editable): weapon skill levels and hits, with the hits needed for the next level; spells with memory, level and progress to the next level. Click a level, hits, memory or spell level to change it.
 - **Kills**: first kill, total kills, and the count for every monster type, most killed first.
 - **Condition**: current HP and PP, satiation, poison, blood loss, status effects, age, height, weight, birthday, game and play time, crowning status and the crowning gift, birth omen, starting piety, corruption points, cats killed and more. These come from savadomer's notes and are not all checked against the game.
 
-The last three tabs are read-only.
+Kills and Condition are read-only.
 
 On the Stats tab, below the tables, is the **intrinsics** list (fire resistance, lucky, see invisible and so on). The ones the character has are ticked in green. Click one to add or remove it.
 

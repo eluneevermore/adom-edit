@@ -10,7 +10,7 @@
 - Replaces `adom_saves.py` and `adom_stats.py` (both are in git history).
 - Characters, backups (multi-delete), reload with undo, rename, autosave capture.
 - Stat viewer and editor: attributes and their max, alignment stones, piety, base speed/HP/PP, carrying capacity, intrinsics (27 flags, savadomer `src/intrinsics.rs`; unknown bits are preserved).
-- Details tabs (read-only): weapon skills, spells, kills, condition (HP/PP, satiation, status timers, age, time, crowning gift, omen...). Name tables in `adom_names.py`, extracted from savadomer.
+- Details tabs: weapon skills and spells (editable), kills and condition (HP/PP, satiation, status timers, age, time, crowning gift, omen...). Name tables in `adom_names.py`, extracted from savadomer.
 - Edit save: edit backup (newest 3 kept), checksum fix, read-back check, automatic restore on failure.
 - Verified on copies of real saves (Athena, Eris, Faenya): every stored checksum reproduced; recalculating an unedited save leaves it byte-identical.
 - UI verified headless with Textual's test pilot (clicks, edits, save, multi-delete, rename, read-only backup view, autosave capture). Not yet used by me in a real terminal.
@@ -20,7 +20,7 @@
 
 ## Open tasks
 1. In-game check of an edited save (above).
-2. Non-weapon skills (`GSKD` section), talents and chaos powers are not decoded; would need reverse engineering by comparing saves. Weapon skills and spells could be made editable (savadomer supports it).
+2. Non-weapon skills (`GSKD` section), talents and chaos powers are not decoded; would need reverse engineering by comparing saves.
 3. "Instinct" in the old notes probably meant intrinsics (now done). Check in game that Faenya has lucky + fate smile.
 4. **Optional quick-save hotkey** (e.g. Hammerspoon): send `S`, wait for the write, copy to a backup, restore. Needs the exact keys from me. ADOM's normal save quits the current game.
 5. **Optional birth sign reroll.** The sign is generated right after picking the mode. Would need key automation plus screen reading.

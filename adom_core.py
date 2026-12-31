@@ -235,11 +235,12 @@ def peek(path):
 
 
 def weapon_skills(save):
-    """[(skill, level, hits, hits needed for next level or None)]"""
+    """[(skill, level Field, hits Field, hits needed for next level or None)]"""
     result = []
     for name, pos in zip(names.WEAPON_SKILLS, save.sections["WPNS"]):
-        level, hits = struct.unpack_from("<II", save.data, pos + 8)
-        nxt = level + 1
+        level = Field(f"{name} level", pos + 8, "I", 0, WEAPON_MAX_LEVEL)
+        hits = Field(f"{name} hits", pos + 12, "I", 0, 10**6)
+        nxt = save.get(level) + 1
         needed = (struct.unpack_from("<I", save.data, pos + 16 + 4 * nxt)[0]
                   if 2 <= nxt <= WEAPON_MAX_LEVEL else None)
         result.append((name, level, hits, needed))
@@ -247,13 +248,15 @@ def weapon_skills(save):
 
 
 def spells(save):
-    """[(spell, memory, level, to next level)] for spells the character has met."""
+    """[(spell, memory Field, level Field, to next level)] for spells the character has met."""
     start = save.sections["GSPD"][0] + 12
     result = []
     for i, name in enumerate(names.SPELLS):
-        known, _, memory, level, to_next = struct.unpack_from("<IIIHH", save.data, start + i * SPELL_SIZE)
+        pos = start + i * SPELL_SIZE
+        known, _, memory, level, to_next = struct.unpack_from("<IIIHH", save.data, pos)
         if known or memory or level:
-            result.append((name, memory, level, to_next))
+            result.append((name, Field(f"{name} memory", pos + 8, "I", 0, 10**5),
+                           Field(f"{name} level", pos + 12, "H", 0, 99), to_next))
     return result
 
 
