@@ -14,6 +14,7 @@ It needs [uv](https://docs.astral.sh/uv/) (`brew install uv`). On the first run,
 |------|-----------|
 | `adom_manage.py` | The app: screens, buttons, dialogs. |
 | `adom_core.py` | Save format, checksums, backups and reloads. No user interface, so another front end can reuse it. |
+| `adom_names.py` | Weapon skill, spell, monster and item names, in the order the save stores them (from savadomer). |
 
 ## Screens
 
@@ -37,9 +38,16 @@ Click a row to open that character. `a` turns autosave capture on or off: while 
 | Rename `n` | Rename the ticked backup. |
 | Delete `x` | Delete all ticked backups, after confirming. |
 
-**Details** shows the attributes (current, max, training marks), alignment stones, piety for each god, base speed, base HP and PP, carrying capacity, intrinsics, and read-only extras: starting piety, corruption points, cats killed, crowned status, birth omen.
+**Details** has four tabs:
 
-Below the tables is the **intrinsics** list (fire resistance, lucky, see invisible and so on). The ones the character has are ticked in green. Click one to add or remove it.
+- **Stats** (editable): attributes (current, max, training marks), alignment stones, piety for each god, base speed, base HP and PP, carrying capacity, and intrinsics.
+- **Skills & spells**: weapon skill levels, hits and the hits needed for the next level; spells with memory, level and progress to the next level.
+- **Kills**: first kill, total kills, and the count for every monster type, most killed first.
+- **Condition**: current HP and PP, satiation, poison, blood loss, status effects, age, height, weight, birthday, game and play time, crowning status and the crowning gift, birth omen, starting piety, corruption points, cats killed and more. These come from savadomer's notes and are not all checked against the game.
+
+The last three tabs are read-only.
+
+On the Stats tab, below the tables, is the **intrinsics** list (fire resistance, lucky, see invisible and so on). The ones the character has are ticked in green. Click one to add or remove it.
 
 Click a value to edit it. Changed values show in yellow as `old → new`. Save `s` writes them, Discard `d` drops them, and leaving with unsaved changes asks first.
 

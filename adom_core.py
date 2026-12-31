@@ -13,7 +13,10 @@ import threading
 import time
 import zlib
 from collections import namedtuple
+from functools import cached_property
 from pathlib import Path
+
+import adom_names as names
 
 HOME = Path.home()
 CANDIDATES = [
@@ -84,6 +87,24 @@ PC_LEVEL, TURN, EXP = 4121084, 4121086, 4121122
 LVL_VISITED, LVNF_SIZE = 4080045, 125
 STARTING_PIETY, CORRUPTION, CATS = 4759494, 4759946, 4759522
 SAVE_COUNT, IS_CROWNED, BIRTH_OMEN = 4759910, 4759918, 4760125
+CROWNING_GIFT, FIRST_KILL, EXP_NEEDED = 4759914, 4759768, 4121446
+STATUS_TURNS = 4121370      # 11 counters, in the order below
+STATUSES = ["blind", "stunned", "confused", "slowed", "paralyzed", "sick",
+            "deaf", "mute", "asleep", "blessed", "invisible"]
+# (label, offset, format); read-only, meanings from savadomer's doc/format.md
+CONDITION = [
+    ("Current HP", 4120860, "i"), ("Current PP", 4759154, "i"),
+    ("Satiation", 4759386, "i"), ("Poison severity", 4759382, "i"),
+    ("Blood loss", 4759406, "i"), ("Alcohol level", 4759370, "i"),
+    ("Age", 4759414, "i"), ("Unnatural aging", 4759418, "i"), ("Maximum age", 4759422, "i"),
+    ("Height (cm)", 4759442, "i"), ("Weight", 4759446, "i"), ("Birthday (day of year)", 4760099, "h"),
+    ("Resurrections", 4120845, "i"), ("Companions killed", 4120849, "i"), ("Scars", 4759962, "i"),
+    ("Casino winnings", 4121146, "q"), ("Merchant guild debt", 4759657, "q"),
+    ("Thieves guild member", 4759792, "i"), ("Thieves guild rank", 4759796, "i"),
+]
+GAME_DAYS, GAME_HOURS, PLAY_TIME = 4760113, 4760109, 4759150
+SPELL_SIZE = 18
+WEAPON_MAX_LEVEL = 15       # the save holds hit requirements for levels 2 to 15
 
 VERSIONS = {"ADOM": 2, "PLYR": 0x1e, "GMCP": 2, "LVMP": 2}
 SECTIONS = (["ADOM", "PLYR"] + ["LVNF"] * 5100
@@ -194,6 +215,10 @@ class Save:
     def name(self):
         return self.data[NAME:NAME + 13].split(b"\0")[0].decode("latin-1")
 
+    @cached_property
+    def sections(self):
+        return find_sections(self.data)
+
 
 def peek(path):
     """Name, level and turn without reading the whole file."""
@@ -207,6 +232,62 @@ def peek(path):
     if head[:4] != b"ADOM":
         return None
     return head[NAME:].split(b"\0")[0].decode("latin-1"), level, turn
+
+
+def weapon_skills(save):
+    """[(skill, level, hits, hits needed for next level or None)]"""
+    result = []
+    for name, pos in zip(names.WEAPON_SKILLS, save.sections["WPNS"]):
+        level, hits = struct.unpack_from("<II", save.data, pos + 8)
+        nxt = level + 1
+        needed = (struct.unpack_from("<I", save.data, pos + 16 + 4 * nxt)[0]
+                  if 2 <= nxt <= WEAPON_MAX_LEVEL else None)
+        result.append((name, level, hits, needed))
+    return result
+
+
+def spells(save):
+    """[(spell, memory, level, to next level)] for spells the character has met."""
+    start = save.sections["GSPD"][0] + 12
+    result = []
+    for i, name in enumerate(names.SPELLS):
+        known, _, memory, level, to_next = struct.unpack_from("<IIIHH", save.data, start + i * SPELL_SIZE)
+        if known or memory or level:
+            result.append((name, memory, level, to_next))
+    return result
+
+
+def kills(save):
+    """(first kill name or None, [(monster, count)] most killed first)"""
+    start = save.sections["GMST"][0] + 12
+    counts = struct.unpack_from(f"<{len(names.MONSTERS)}I", save.data, start)
+    first = save.num(FIRST_KILL)
+    listed = sorted(((n, c) for n, c in zip(names.MONSTERS, counts) if c), key=lambda x: -x[1])
+    return (names.MONSTERS[first] if 0 <= first < len(names.MONSTERS) else None), listed
+
+
+def condition(save):
+    """[(label, text)] for the read-only condition list."""
+    rows = [(label, str(save.num(pos, fmt))) for label, pos, fmt in CONDITION]
+    level = save.num(PC_LEVEL, "h")
+    if 1 <= level < 50:
+        rows.insert(0, ("Experience for next level", str(save.num(EXP_NEEDED + 4 * (level - 1)))))
+    active = [f"{s} ({n} turns)" for s, n in
+              zip(STATUSES, struct.unpack_from("<11i", save.data, STATUS_TURNS)) if n]
+    rows.append(("Status effects", ", ".join(active) or "none"))
+    rows.append(("Game time passed", f"{save.num(GAME_DAYS)} days {save.num(GAME_HOURS)} hours"))
+    seconds = save.num(PLAY_TIME)
+    rows.append(("Play time", f"{seconds // 3600} h {seconds // 60 % 60} min"))
+    gift = save.num(CROWNING_GIFT)
+    rows.append(("Crowned", "yes" if save.num(IS_CROWNED) else "no"))
+    rows.append(("Crowning gift", names.ITEMS[gift] if 0 <= gift < len(names.ITEMS) else str(gift)))
+    omen = save.num(BIRTH_OMEN)
+    rows.append(("Birth omen", "none" if omen == -1 else f"omen #{omen}"))
+    start = [save.num(STARTING_PIETY + 8 * i, "q") for i in range(3)]
+    rows.append(("Starting piety C/N/L", "/".join(map(str, start))))
+    rows.append(("Corruption points", str(save.num(CORRUPTION, "q"))))
+    rows.append(("Cats killed", str(save.num(CATS))))
+    return rows
 
 
 def apply_changes(save, changes):

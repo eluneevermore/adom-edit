@@ -13,7 +13,8 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
-from textual.widgets import Button, DataTable, Footer, Header, Input, Label, SelectionList, Static
+from textual.widgets import (Button, DataTable, Footer, Header, Input, Label, SelectionList, Static,
+                             TabbedContent, TabPane)
 from textual.widgets.selection_list import Selection
 
 import adom_core as core
@@ -295,19 +296,30 @@ class Details(Screen):
         yield Static(f"{s.name}   {where}  ({core.stamp(s.path)})\n"
                      f"level {s.num(core.PC_LEVEL, 'h')}, turn {s.num(core.TURN)}, "
                      f"exp {s.num(core.EXP, 'q')}, saved {s.num(core.SAVE_COUNT)} times\n{how}", id="info")
-        with VerticalScroll():
-            yield ClickTable(id="attrs", cursor_type="cell")
-            yield ClickTable(id="other", cursor_type="cell")
-            yield Label("Intrinsics" + (" (tick to add, untick to remove)" if self.editable else ""),
-                        id="intrinsics-title")
-            yield SelectionList(id="intrinsics", disabled=not self.editable)
-            yield Static(id="intrinsics-pending")
-            start = [s.num(core.STARTING_PIETY + 8 * i, "q") for i in range(3)]
-            yield Static(f"Starting piety C/N/L {start[0]}/{start[1]}/{start[2]}, "
-                         f"corruption points {s.num(core.CORRUPTION, 'q')}, "
-                         f"cats killed {s.num(core.CATS)}, "
-                         f"crowned {'yes' if s.num(core.IS_CROWNED) else 'no'}, "
-                         f"birth omen {s.num(core.BIRTH_OMEN)}", id="extra")
+        with TabbedContent():
+            with TabPane("Stats", id="tab-stats"):
+                with VerticalScroll():
+                    yield ClickTable(id="attrs", cursor_type="cell")
+                    yield ClickTable(id="other", cursor_type="cell")
+                    yield Label("Intrinsics" + (" (tick to add, untick to remove)" if self.editable else ""),
+                                classes="section")
+                    yield SelectionList(id="intrinsics", disabled=not self.editable)
+                    yield Static(id="intrinsics-pending")
+            with TabPane("Skills & spells", id="tab-skills"):
+                with VerticalScroll():
+                    yield Label("Weapon skills", classes="section")
+                    yield DataTable(id="weapons", cursor_type="row", zebra_stripes=True)
+                    yield Label("Spells", classes="section")
+                    yield DataTable(id="spells", cursor_type="row", zebra_stripes=True)
+            with TabPane("Kills", id="tab-kills"):
+                with VerticalScroll():
+                    yield Static(id="kill-summary", classes="section")
+                    yield DataTable(id="kills", cursor_type="row", zebra_stripes=True)
+            with TabPane("Condition", id="tab-condition"):
+                with VerticalScroll():
+                    yield Label("Read-only. Meanings come from savadomer's notes and are not all "
+                                "checked against the game.", classes="note")
+                    yield DataTable(id="condition", cursor_type="row", zebra_stripes=True)
         with Horizontal(classes="buttons"):
             if self.editable:
                 yield Button("Save", id="save", variant="success")
@@ -330,6 +342,31 @@ class Details(Screen):
         for i, (f,) in enumerate(core.OTHER_ROWS):
             other.add_row(f.label, self.cell(f), key=str(i))
         self.fill_intrinsics()
+        self.fill_info()
+
+    def fill_info(self):
+        """The read-only tabs."""
+        weapons = self.query_one("#weapons", DataTable)
+        weapons.add_columns("Skill", "Level", "Hits", "Next level at")
+        for name, level, hits, needed in core.weapon_skills(self.save):
+            weapons.add_row(name, level, hits, "" if needed is None else needed)
+        spells = self.query_one("#spells", DataTable)
+        spells.add_columns("Spell", "Memory", "Level", "To next level")
+        for row in core.spells(self.save) or [("(none)", "", "", "")]:
+            spells.add_row(*row)
+        first, killed = core.kills(self.save)
+        total = sum(count for _, count in killed)
+        self.query_one("#kill-summary", Static).update(
+            f"First kill: {first or 'none yet'}.   {total} kills of {len(killed)} kinds."
+            if killed else "No kills yet.")
+        table = self.query_one("#kills", DataTable)
+        table.add_columns("Monster", "Killed")
+        for name, count in killed:
+            table.add_row(name, count)
+        cond = self.query_one("#condition", DataTable)
+        cond.add_columns("What", "Value")
+        for label, text in core.condition(self.save):
+            cond.add_row(label, text)
 
     def flags(self):
         return self.changes.get(core.INTRINSIC_FLAGS, self.save.get(core.INTRINSIC_FLAGS))
@@ -441,7 +478,6 @@ class Manager(App):
     .buttons { height: auto; margin: 1 0 0 0; }
     .buttons Button { margin-right: 1; }
     #info { padding: 0 1 1 1; }
-    #extra { padding: 1 1; }
     DataTable { height: auto; margin: 0 1 1 1; }
     Character > Label { padding: 1 1 0 1; }
     SelectionList { height: 1fr; margin: 0 1; }
@@ -452,7 +488,11 @@ class Manager(App):
     SelectionList > .selection-list--button-selected-highlighted {
         color: $background; background: $success; text-style: bold;
     }
-    #intrinsics-title { padding: 0 1; text-style: bold; }
+    TabbedContent { height: 1fr; }
+    TabPane { height: 1fr; padding: 0; }
+    TabPane > VerticalScroll { height: 1fr; }
+    .section { padding: 1 1 0 1; text-style: bold; }
+    .note { padding: 1 1 0 1; color: $text-muted; }
     #intrinsics-pending { padding: 0 1; }
     """
 
