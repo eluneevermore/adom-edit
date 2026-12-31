@@ -23,6 +23,11 @@ ERRORS = (core.SaveError, OSError)
 VALUE_WIDTH = 13       # room for "old → new" in the details tables
 
 
+def plain(attack):
+    """Hide attack values that are just the defaults every item has."""
+    return "" if attack in ("(+0, 1d1)", "(+0, 1d2)", "(+0, )") else attack
+
+
 def status(char):
     """(status text, (name, level, turn) or None) for the character list."""
     live = core.live_save(char)
@@ -317,6 +322,11 @@ class Details(Screen):
                     yield Label("Spells" + (" (click memory or level to edit)" if self.editable else ""),
                                 classes="section")
                     yield ClickTable(id="spells", cursor_type="cell", zebra_stripes=True)
+            with TabPane("Inventory", id="tab-inventory"):
+                with VerticalScroll():
+                    yield Label("Read-only. Shows the true item, even when the game hasn't told you yet.",
+                                classes="note")
+                    yield DataTable(id="inventory", cursor_type="row", zebra_stripes=True)
             with TabPane("Kills", id="tab-kills"):
                 with VerticalScroll():
                     yield Static(id="kill-summary", classes="section")
@@ -374,6 +384,17 @@ class Details(Screen):
             spells.add_row(name, self.cell(memory), self.cell(level), to_next, key=str(i))
         if not self.spells:
             spells.add_row("(none)", "", "", "")
+        inventory = self.query_one("#inventory", DataTable)
+        inventory.add_columns("Slot", "Item", "Count", "Status", "Melee", "Missile", "[DV, PV]",
+                              "Charges", "Bonus", "Notes")
+        for it in core.inventory(self.save):
+            notes = [] if it["identified"] else ["unidentified"]
+            if not it["blessing_known"]:
+                notes.append("status hidden")
+            inventory.add_row(it["slot"], it["name"], it["count"], it["blessing"],
+                              plain(it["melee"]), plain(it["missile"]),
+                              "" if it["dv_pv"] == "[+0, +0]" else it["dv_pv"],
+                              it["charges"] or "", it["bonus"], ", ".join(notes))
         first, killed = core.kills(self.save)
         total = sum(count for _, count in killed)
         self.query_one("#kill-summary", Static).update(

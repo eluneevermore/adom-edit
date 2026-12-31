@@ -18,6 +18,8 @@
 - **Not yet verified in game:** load an edited save in ADOM and confirm the new values show and no corruption message appears.
 - Save format reference: savadomer (https://gitlab.com/mikesc/savadomer, GPL-2.0-or-later), `doc/format.md`.
 
+- Inventory (`GIVD`): 15 equipment slots (Head ... Tool), each a u32 flag followed by a 231-byte ITEM record when set; then a u32 pack count and the pack records. ITEM offsets: 8 type, 12 identified, 16 status known, 36 status (0 cursed, 1 uncursed, 2 blessed), 40 artifact name, 95 weapon suffix, 99 PV, 103 DV, 107/111 melee hit/dmg, 115/119 melee dice count/max total, 123/127 missile hit/dmg, 131/135 missile dice, 139 charges, 143/147 attribute bonus index/amount, 151 count (i64). Verified against Faenya's equipment and pack screens. Read-only so far.
+
 ## Open tasks
 1. In-game check of an edited save (above).
 2. Skills (`GSKD`): 41 records of 27 bytes after a 12-byte header: "PCSK", version, id (u32), in use (i32), two small counters (meaning unknown), value at byte 24 (u8, 0-100). Id 42 = empty. Ids follow ADOM's alphabetical skill list; 13 names confirmed from Faenya's skill screen (`adom_names.SKILLS`). Eris has 8 unnamed (ids 5, 10, 33, 35-38, 40); a screenshot of her skill list would name them. Talents and chaos powers still undecoded.

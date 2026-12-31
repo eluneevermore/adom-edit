@@ -248,6 +248,59 @@ def weapon_skills(save):
     return result
 
 
+EQUIP_SLOTS = ["Head", "Neck", "Body", "Girdle", "Cloak", "Right hand", "Left hand", "Right ring",
+         "Left ring", "Bracers", "Gauntlets", "Boots", "Missile weapon", "Missiles", "Tool"]
+ITEM_SIZE = 231
+BLESSINGS = {0: "cursed", 1: "uncursed", 2: "blessed"}
+SUFFIXES = {14: "of mayhem", 16: "of hunting"}      # weapon suffix ids seen so far
+ATTR_SHORT = ["St", "Le", "Wi", "Dx", "To", "Ch", "Ap", "Ma", "Pe"]
+# GIVD: for each of the 15 slots a u32 flag (1 = an item follows), then the pack count
+# and the pack items. Item offsets below were matched against the in-game screens.
+
+
+def item(save, pos, slot):
+    """One ITEM record as a dict of plain values."""
+    d = save.data
+    if d[pos:pos + 4] != b"ITEM":
+        raise SaveError("unexpected inventory layout")
+    i = lambda off: struct.unpack_from("<i", d, pos + off)[0]
+    kind = i(8)
+    name = names.ITEMS[kind] if 0 <= kind < len(names.ITEMS) else f"item #{kind}"
+    if i(95) >= 0:
+        name += " " + SUFFIXES.get(i(95), f"(suffix #{i(95)})")
+    def attack(hit, dmg, n, total):
+        dice = f"{i(n)}d{i(total) // i(n)}" if i(n) > 0 else ""
+        bonus = f"{i(dmg):+d}" if dice and i(dmg) else ("" if dice else f"{i(dmg):+d}")
+        return f"({i(hit):+d}, {dice}{bonus})"
+    attr, amount = i(143), i(147)
+    return {
+        "slot": slot, "name": name, "count": struct.unpack_from("<q", d, pos + 151)[0],
+        "blessing": BLESSINGS.get(i(36), str(i(36))), "blessing_known": bool(i(16)),
+        "identified": bool(i(12)),
+        "melee": attack(107, 111, 115, 119), "missile": attack(123, 127, 131, 135),
+        "dv_pv": f"[{i(103):+d}, {i(99):+d}]", "charges": i(139),
+        "bonus": f"{ATTR_SHORT[attr]}{amount:+d}" if amount and 0 <= attr < 9 else "",
+    }
+
+
+def inventory(save):
+    """[item dict] equipped items first (with their slot), then the pack (slot '')."""
+    d, pos = save.data, save.sections["GIVD"][0] + 8
+    result = []
+    for slot in EQUIP_SLOTS:
+        present = struct.unpack_from("<I", d, pos)[0]
+        pos += 4
+        if present:
+            result.append(item(save, pos, slot))
+            pos += ITEM_SIZE
+    count = struct.unpack_from("<I", d, pos)[0]
+    pos += 4
+    for _ in range(count):
+        result.append(item(save, pos, ""))
+        pos += ITEM_SIZE
+    return result
+
+
 def skills(save):
     """[(skill name, value Field)] for the skills the character has."""
     start = save.sections["GSKD"][0] + 12
