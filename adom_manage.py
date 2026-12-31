@@ -286,7 +286,7 @@ class Details(Screen):
     def __init__(self, save, editable):
         super().__init__()
         self.save, self.editable, self.changes = save, editable, {}
-        self.weapons, self.spells = core.weapon_skills(save), core.spells(save)
+        self.skills, self.weapons, self.spells = core.skills(save), core.weapon_skills(save), core.spells(save)
 
     def compose(self) -> ComposeResult:
         s = self.save
@@ -308,6 +308,9 @@ class Details(Screen):
                     yield Static(id="intrinsics-pending")
             with TabPane("Skills & spells", id="tab-skills"):
                 with VerticalScroll():
+                    yield Label("Skills" + (" (click a value to edit)" if self.editable else ""),
+                                classes="section")
+                    yield ClickTable(id="skills", cursor_type="cell", zebra_stripes=True)
                     yield Label("Weapon skills" + (" (click a level or hits value to edit)"
                                                    if self.editable else ""), classes="section")
                     yield ClickTable(id="weapons", cursor_type="cell", zebra_stripes=True)
@@ -349,6 +352,11 @@ class Details(Screen):
 
     def fill_info(self):
         """The other tabs."""
+        skills = self.query_one("#skills", DataTable)
+        skills.add_column("Skill", key="label")
+        skills.add_column("Value", key="value", width=VALUE_WIDTH)
+        for i, (name, value) in enumerate(self.skills):
+            skills.add_row(name, self.cell(value), key=str(i))
         weapons = self.query_one("#weapons", DataTable)
         weapons.add_column("Skill", key="label")
         weapons.add_column("Level", key="level", width=VALUE_WIDTH)
@@ -413,6 +421,9 @@ class Details(Screen):
         other = self.query_one("#other", DataTable)
         for i, (f,) in enumerate(core.OTHER_ROWS):
             other.update_cell(str(i), "value", self.cell(f))
+        skills = self.query_one("#skills", DataTable)
+        for i, (_, value) in enumerate(self.skills):
+            skills.update_cell(str(i), "value", self.cell(value))
         weapons = self.query_one("#weapons", DataTable)
         for i, (_, level, hits, _) in enumerate(self.weapons):
             weapons.update_cell(str(i), "level", self.cell(level))
@@ -439,6 +450,8 @@ class Details(Screen):
             self.edit(core.ATTR_ROWS[int(key)][1 if column == "max" else 0])
         elif table == "other":
             self.edit(core.OTHER_ROWS[int(key)][0])
+        elif table == "skills" and column == "value":
+            self.edit(self.skills[int(key)][1])
         elif table == "weapons" and column in ("level", "hits"):
             self.edit(self.weapons[int(key)][1 if column == "level" else 2])
         elif table == "spells" and column in ("memory", "level") and key is not None:

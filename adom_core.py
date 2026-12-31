@@ -104,6 +104,7 @@ CONDITION = [
 ]
 GAME_DAYS, GAME_HOURS, PLAY_TIME = 4760113, 4760109, 4759150
 SPELL_SIZE = 18
+SKILL_SIZE, SKILL_COUNT, NO_SKILL = 27, 41, 42    # GSKD: 41 "PCSK" records; id 42 marks an empty one
 WEAPON_MAX_LEVEL = 15       # the save holds hit requirements for levels 2 to 15
 
 VERSIONS = {"ADOM": 2, "PLYR": 0x1e, "GMCP": 2, "LVMP": 2}
@@ -245,6 +246,21 @@ def weapon_skills(save):
                   if 2 <= nxt <= WEAPON_MAX_LEVEL else None)
         result.append((name, level, hits, needed))
     return result
+
+
+def skills(save):
+    """[(skill name, value Field)] for the skills the character has."""
+    start = save.sections["GSKD"][0] + 12
+    result = []
+    for i in range(SKILL_COUNT):
+        pos = start + i * SKILL_SIZE
+        if save.data[pos:pos + 4] != b"PCSK":
+            raise SaveError("unexpected skill record layout")
+        sid, used = struct.unpack_from("<Ii", save.data, pos + 8)
+        if sid != NO_SKILL and used:
+            name = names.SKILLS.get(sid, f"skill #{sid}")
+            result.append((sid, name, Field(name, pos + 24, "B", 0, 100)))
+    return [(name, f) for _, name, f in sorted(result)]      # ids follow the game's alphabetical order
 
 
 def spells(save):

@@ -1456,3 +1456,21 @@ ITEMS = [
     'scroll of entropy',
     'prayer scroll',
 ]
+
+# Skill ids as stored in the save's GSKD section. Confirmed by matching Faenya's
+# in-game skill screen; ids look alphabetical, but only these are verified.
+SKILLS = {
+    1: "Alertness",
+    3: "Archery",
+    6: "Bridge building",
+    7: "Climbing",
+    8: "Concentration",
+    14: "Dodge",
+    16: "First aid",
+    17: "Fletchery",
+    21: "Haggling",
+    22: "Healing",
+    25: "Listening",
+    26: "Literacy",
+    34: "Stealth",
+}

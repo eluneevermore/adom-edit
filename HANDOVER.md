@@ -20,7 +20,7 @@
 
 ## Open tasks
 1. In-game check of an edited save (above).
-2. Non-weapon skills (`GSKD` section), talents and chaos powers are not decoded; would need reverse engineering by comparing saves.
+2. Skills (`GSKD`): 41 records of 27 bytes after a 12-byte header: "PCSK", version, id (u32), in use (i32), two small counters (meaning unknown), value at byte 24 (u8, 0-100). Id 42 = empty. Ids follow ADOM's alphabetical skill list; 13 names confirmed from Faenya's skill screen (`adom_names.SKILLS`). Eris has 8 unnamed (ids 5, 10, 33, 35-38, 40); a screenshot of her skill list would name them. Talents and chaos powers still undecoded.
 3. "Instinct" in the old notes probably meant intrinsics (now done). Check in game that Faenya has lucky + fate smile.
 4. **Optional quick-save hotkey** (e.g. Hammerspoon): send `S`, wait for the write, copy to a backup, restore. Needs the exact keys from me. ADOM's normal save quits the current game.
 5. **Optional birth sign reroll.** The sign is generated right after picking the mode. Would need key automation plus screen reading.
