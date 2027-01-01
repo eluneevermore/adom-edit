@@ -301,7 +301,6 @@ class Details(Screen):
         self.save, self.editable, self.changes = save, editable, {}
         self.skills, self.weapons, self.spells = core.skills(save), core.weapon_skills(save), core.spells(save)
         self.items = core.inventory(save)
-        self.notes = core.load_notes(save.name)
 
     def compose(self) -> ComposeResult:
         s = self.save
@@ -334,7 +333,7 @@ class Details(Screen):
                     yield ClickTable(id="spells", cursor_type="cell", zebra_stripes=True)
             with TabPane("Inventory", id="tab-inventory"):
                 yield Label(("Click Count or Charges to edit (stackable items, wands). " if self.editable else "")
-                            + "Click Notes to add your own note. Colours as in game; italic = status "
+                            + "Notes are the notes you wrote on items in game. Colours as in game; italic = status "
                             "still hidden in game.", classes="note")
                 yield ClickTable(id="inventory", cursor_type="cell", zebra_stripes=True, classes="full")
             with TabPane("Kills", id="tab-kills"):
@@ -401,7 +400,7 @@ class Details(Screen):
             inventory.add_column(label, key=key)
         for n, it in enumerate(self.items):
             style = BLESSING_COLORS.get(it["blessing"], "") + ("" if it["blessing_known"] else " italic")
-            inventory.add_row(it["slot"], Text(it["name"], style=style), self.notes.get(it["uid"], ""),
+            inventory.add_row(it["slot"], Text(it["name"], style=style), it["note"],
                               self.item_cell(it, "count"),
                               Text(it["blessing"], style=style),
                               plain(it["melee"]), plain(it["missile"]),
@@ -487,9 +486,6 @@ class Details(Screen):
         self.sub_title = f"{len(self.changes)} unsaved change(s)" if self.changes else ""
 
     def on_data_table_cell_selected(self, event):
-        if event.data_table.id == "inventory" and event.cell_key.column_key.value == "notes":
-            self.edit_note(self.items[int(event.cell_key.row_key.value)], event.cell_key.row_key.value)
-            return
         if not self.editable:
             self.notify("Read-only. Reload this backup to edit it.", severity="warning")
             return
@@ -514,20 +510,6 @@ class Details(Screen):
             self.edit(self.spells[int(key)][1 if column == "memory" else 2])
         elif column != "label":
             self.notify("That column is view-only.", severity="warning")
-
-    @work
-    async def edit_note(self, it, key):
-        text = await self.app.push_screen_wait(Ask(f"Note for {it['name']}", self.notes.get(it["uid"], "")))
-        if text is None:
-            return
-        try:
-            core.save_note(self.save.name, it["uid"], text)
-        except OSError as e:
-            self.notify(f"Could not save the note: {e}", severity="error")
-            return
-        self.notes = core.load_notes(self.save.name)
-        self.query_one("#inventory", DataTable).update_cell(key, "notes", self.notes.get(it["uid"], ""))
-        self.notify("Note saved (stored beside your backups, not in the game save).")
 
     @work
     async def edit(self, f):

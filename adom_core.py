@@ -4,7 +4,6 @@
 Set ADOM_SAVEDG if your savedg folder is elsewhere, ADOM_SLOTS to move the
 backup folder (default ~/adom_slots).
 """
-import json
 import os
 import shutil
 import struct
@@ -287,7 +286,7 @@ def item(save, pos, slot):
     return {
         "count_field": Field(f"{base} count", pos + 151, "q", 1, 30000) if stackable else None,
         "charges_field": Field(f"{base} charges", pos + 139, "i", 0, 99) if charged else None,
-        "uid": f"{kind}:{struct.unpack_from('<I', d, pos + 187)[0]}",   # stable across saves
+        "note": bytes(d[pos + 70:pos + 95]).split(b"\0")[0].decode("latin-1"),   # written in game
         "slot": slot, "name": name, "count": struct.unpack_from("<q", d, pos + 151)[0],
         "blessing": BLESSINGS.get(i(36), str(i(36))), "blessing_known": bool(i(16)),
         "identified": bool(i(12)),
@@ -540,27 +539,3 @@ def save_times():
         return None
     return result
 
-
-def notes_path(char):
-    return SLOTS / char / ".item-notes.json"
-
-
-def load_notes(char):
-    """{item uid: note} written by the user; kept beside the backups, never in the save."""
-    try:
-        return json.loads(notes_path(char).read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-def save_note(char, uid, text):
-    notes = load_notes(char)
-    if text.strip():
-        notes[uid] = text.strip()
-    else:
-        notes.pop(uid, None)
-    path = notes_path(char)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(notes, indent=1, ensure_ascii=False))
-    temp.replace(path)
