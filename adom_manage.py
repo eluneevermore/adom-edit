@@ -27,6 +27,10 @@ VALUE_WIDTH = 13       # room for "old → new" in the details tables
 BLESSING_COLORS = {"blessed": "#55d655", "uncursed": "#2fb5b5", "cursed": "#c23b3b"}
 
 
+def yes_no(flag):
+    return "yes" if flag else Text("no", style="dim")
+
+
 def plain(attack):
     """Hide attack values that are just the defaults every item has."""
     return "" if attack in ("(+0, 1d1)", "(+0, 1d2)", "(+0, )") else attack
@@ -297,6 +301,7 @@ class Details(Screen):
         self.save, self.editable, self.changes = save, editable, {}
         self.skills, self.weapons, self.spells = core.skills(save), core.weapon_skills(save), core.spells(save)
         self.items = core.inventory(save)
+        self.notes = core.load_notes(save.name)
 
     def compose(self) -> ComposeResult:
         s = self.save
@@ -328,12 +333,9 @@ class Details(Screen):
                                 classes="section")
                     yield ClickTable(id="spells", cursor_type="cell", zebra_stripes=True)
             with TabPane("Inventory", id="tab-inventory"):
-                yield Label(("Click a count or charges value to edit it (stackable items and wands only). "
-                             if self.editable else "") +
-                            "Shows the true item and status, even when the game hasn't told you yet. "
-                            "Colours as in game (blessed green, uncursed teal, cursed red); "
-                            "italic = status still hidden in game.",
-                            classes="note")
+                yield Label(("Click Count or Charges to edit (stackable items, wands). " if self.editable else "")
+                            + "Click Notes to add your own note. Colours as in game; italic = status "
+                            "still hidden in game.", classes="note")
                 yield ClickTable(id="inventory", cursor_type="cell", zebra_stripes=True, classes="full")
             with TabPane("Kills", id="tab-kills"):
                 yield Static(id="kill-summary", classes="section")
@@ -391,20 +393,21 @@ class Details(Screen):
         if not self.spells:
             spells.add_row("(none)", "", "", "")
         inventory = self.query_one("#inventory", DataTable)
-        for label, key in (("Slot", "slot"), ("Item", "label"), ("Count", "count"), ("Status", "status"),
+        for label, key in (("Slot", "slot"), ("Item", "label"), ("Notes", "notes"), ("Count", "count"),
+                           ("Status", "status"),
                            ("Melee", "melee"), ("Missile", "missile"), ("[DV, PV]", "dvpv"),
-                           ("Charges", "charges"), ("Bonus", "bonus"), ("Notes", "notes")):
+                           ("Charges", "charges"), ("Bonus", "bonus"), ("Identified", "identified"),
+                           ("Status known", "known")):
             inventory.add_column(label, key=key)
         for n, it in enumerate(self.items):
-            notes = [] if it["identified"] else ["unidentified"]
-            if not it["blessing_known"]:
-                notes.append("status hidden")
             style = BLESSING_COLORS.get(it["blessing"], "") + ("" if it["blessing_known"] else " italic")
-            inventory.add_row(it["slot"], Text(it["name"], style=style), self.item_cell(it, "count"),
+            inventory.add_row(it["slot"], Text(it["name"], style=style), self.notes.get(it["uid"], ""),
+                              self.item_cell(it, "count"),
                               Text(it["blessing"], style=style),
                               plain(it["melee"]), plain(it["missile"]),
                               "" if it["dv_pv"] == "[+0, +0]" else it["dv_pv"],
-                              self.item_cell(it, "charges"), it["bonus"], ", ".join(notes), key=str(n))
+                              self.item_cell(it, "charges"), it["bonus"],
+                              yes_no(it["identified"]), yes_no(it["blessing_known"]), key=str(n))
         first, killed = core.kills(self.save)
         total = sum(count for _, count in killed)
         self.query_one("#kill-summary", Static).update(
@@ -484,6 +487,9 @@ class Details(Screen):
         self.sub_title = f"{len(self.changes)} unsaved change(s)" if self.changes else ""
 
     def on_data_table_cell_selected(self, event):
+        if event.data_table.id == "inventory" and event.cell_key.column_key.value == "notes":
+            self.edit_note(self.items[int(event.cell_key.row_key.value)], event.cell_key.row_key.value)
+            return
         if not self.editable:
             self.notify("Read-only. Reload this backup to edit it.", severity="warning")
             return
@@ -508,6 +514,20 @@ class Details(Screen):
             self.edit(self.spells[int(key)][1 if column == "memory" else 2])
         elif column != "label":
             self.notify("That column is view-only.", severity="warning")
+
+    @work
+    async def edit_note(self, it, key):
+        text = await self.app.push_screen_wait(Ask(f"Note for {it['name']}", self.notes.get(it["uid"], "")))
+        if text is None:
+            return
+        try:
+            core.save_note(self.save.name, it["uid"], text)
+        except OSError as e:
+            self.notify(f"Could not save the note: {e}", severity="error")
+            return
+        self.notes = core.load_notes(self.save.name)
+        self.query_one("#inventory", DataTable).update_cell(key, "notes", self.notes.get(it["uid"], ""))
+        self.notify("Note saved (stored beside your backups, not in the game save).")
 
     @work
     async def edit(self, f):
@@ -581,7 +601,7 @@ class Manager(App):
     VerticalScroll > DataTable { max-height: 1000; }     /* only the tab scrolls, not each table */
     DataTable.full { height: 1fr; margin-bottom: 0; }     /* a tab's only table: it owns both scrollbars */
     .section { padding: 1 1 0 1; text-style: bold; }
-    .note { padding: 1 1 0 1; color: $text-muted; }
+    .note { padding: 1 1 0 1; color: $text-muted; width: 100%; }
     #intrinsics-pending { padding: 0 1; }
     """
 
