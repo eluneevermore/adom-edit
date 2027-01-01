@@ -23,6 +23,10 @@ ERRORS = (core.SaveError, OSError)
 VALUE_WIDTH = 13       # room for "old → new" in the details tables
 
 
+# ADOM's own item colours; hidden statuses are shown in italics
+BLESSING_COLORS = {"blessed": "#55d655", "uncursed": "#2fb5b5", "cursed": "#c23b3b"}
+
+
 def plain(attack):
     """Hide attack values that are just the defaults every item has."""
     return "" if attack in ("(+0, 1d1)", "(+0, 1d2)", "(+0, )") else attack
@@ -323,7 +327,9 @@ class Details(Screen):
                                 classes="section")
                     yield ClickTable(id="spells", cursor_type="cell", zebra_stripes=True)
             with TabPane("Inventory", id="tab-inventory"):
-                yield Label("Read-only. Shows the true item, even when the game hasn't told you yet.",
+                yield Label("Read-only. Shows the true item and status, even when the game hasn't told you yet. "
+                            "Colours as in game (blessed green, uncursed teal, cursed red); "
+                            "italic = status still hidden in game.",
                             classes="note")
                 yield DataTable(id="inventory", cursor_type="row", zebra_stripes=True, classes="full")
             with TabPane("Kills", id="tab-kills"):
@@ -388,7 +394,9 @@ class Details(Screen):
             notes = [] if it["identified"] else ["unidentified"]
             if not it["blessing_known"]:
                 notes.append("status hidden")
-            inventory.add_row(it["slot"], it["name"], it["count"], it["blessing"],
+            style = BLESSING_COLORS.get(it["blessing"], "") + ("" if it["blessing_known"] else " italic")
+            inventory.add_row(it["slot"], Text(it["name"], style=style), it["count"],
+                              Text(it["blessing"], style=style),
                               plain(it["melee"]), plain(it["missile"]),
                               "" if it["dv_pv"] == "[+0, +0]" else it["dv_pv"],
                               it["charges"] or "", it["bonus"], ", ".join(notes))

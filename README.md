@@ -42,7 +42,7 @@ Click a row to open that character. `a` turns autosave capture on or off: while 
 
 - **Stats** (editable): attributes (current, max, training marks), alignment stones, piety for each god, base speed, base HP and PP, carrying capacity, and intrinsics.
 - **Skills & spells** (editable): skills (Alertness, Climbing, Healing...) with their values (0 to 100); weapon skill levels and hits, with the hits needed for the next level; spells with memory, level and progress to the next level. Click a skill value, weapon level or hits, spell memory or spell level to change it. Skills whose names are not yet known show as `skill #<id>`.
-- **Inventory**: equipped items by slot, then the pack, with count, blessed/uncursed/cursed, melee and missile bonuses, [DV, PV], charges and attribute bonuses. It shows the true item and status even when the game hasn't revealed them ("unidentified", "status hidden").
+- **Inventory**: equipped items by slot, then the pack, with count, blessed/uncursed/cursed, melee and missile bonuses, [DV, PV], charges and attribute bonuses. It shows the true item and status even when the game hasn't revealed them ("unidentified", "status hidden"). Items are coloured as in the game (blessed green, uncursed teal, cursed red), in italics when the status is still hidden in game.
 - **Kills**: first kill, total kills, and the count for every monster type, most killed first.
 - **Condition**: current HP and PP, satiation, poison, blood loss, status effects, age, height, weight, birthday, game and play time, crowning status and the crowning gift, birth omen, starting piety, corruption points, cats killed and more. These come from savadomer's notes and are not all checked against the game.
 
