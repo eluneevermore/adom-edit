@@ -333,7 +333,8 @@ class Details(Screen):
                     yield ClickTable(id="spells", cursor_type="cell", zebra_stripes=True)
             with TabPane("Inventory", id="tab-inventory"):
                 yield Label(("Click Count or Charges to edit (stackable items, wands). " if self.editable else "")
-                            + "Notes are the notes you wrote on items in game. Colours as in game; italic = status "
+                            + "Notes are the notes written on items in game (click to edit). "
+                            "Colours as in game; italic = status "
                             "still hidden in game.", classes="note")
                 yield ClickTable(id="inventory", cursor_type="cell", zebra_stripes=True, classes="full")
             with TabPane("Kills", id="tab-kills"):
@@ -400,7 +401,7 @@ class Details(Screen):
             inventory.add_column(label, key=key)
         for n, it in enumerate(self.items):
             style = BLESSING_COLORS.get(it["blessing"], "") + ("" if it["blessing_known"] else " italic")
-            inventory.add_row(it["slot"], Text(it["name"], style=style), it["note"],
+            inventory.add_row(it["slot"], Text(it["name"], style=style), self.item_cell(it, "note"),
                               self.item_cell(it, "count"),
                               Text(it["blessing"], style=style),
                               plain(it["melee"]), plain(it["missile"]),
@@ -445,7 +446,7 @@ class Details(Screen):
         f = it[f"{what}_field"]
         if f:
             return self.cell(f)
-        return it[what] if what == "count" else (it["charges"] or "")
+        return it[what] if what in ("count", "note") else (it["charges"] or "")
 
     def cell(self, f):
         old = self.save.get(f)
@@ -463,9 +464,9 @@ class Details(Screen):
             other.update_cell(str(i), "value", self.cell(f))
         inventory = self.query_one("#inventory", DataTable)
         for n, it in enumerate(self.items):
-            for what in ("count", "charges"):
+            for what, column in (("count", "count"), ("charges", "charges"), ("note", "notes")):
                 if it[f"{what}_field"]:
-                    inventory.update_cell(str(n), what, self.cell(it[f"{what}_field"]))
+                    inventory.update_cell(str(n), column, self.cell(it[f"{what}_field"]))
         skills = self.query_one("#skills", DataTable)
         for i, (_, value) in enumerate(self.skills):
             skills.update_cell(str(i), "value", self.cell(value))
@@ -495,7 +496,8 @@ class Details(Screen):
             self.edit(core.ATTR_ROWS[int(key)][1 if column == "max" else 0])
         elif table == "other":
             self.edit(core.OTHER_ROWS[int(key)][0])
-        elif table == "inventory" and column in ("count", "charges"):
+        elif table == "inventory" and column in ("count", "charges", "notes"):
+            column = "note" if column == "notes" else column
             f = self.items[int(key)][f"{column}_field"]
             if f:
                 self.edit(f)
@@ -514,12 +516,14 @@ class Details(Screen):
     @work
     async def edit(self, f):
         current = self.changes.get(f, self.save.get(f))
-        text = await self.app.push_screen_wait(
-            Ask(f"{f.label} ({f.low} to {f.high})", str(current), number=True))
-        if not text:
+        text_field = core.is_text(f)
+        question = (f"{f.label} (up to {f.high} characters; empty = remove)" if text_field
+                    else f"{f.label} ({f.low} to {f.high})")
+        text = await self.app.push_screen_wait(Ask(question, str(current), number=not text_field))
+        if text is None or (not text and not text_field):
             return
         try:
-            core.set_change(self.save, self.changes, f, int(text))
+            core.set_change(self.save, self.changes, f, text.strip() if text_field else int(text))
         except ValueError:
             self.notify(f"Not a number: {text}", severity="error")
         except core.SaveError as e:

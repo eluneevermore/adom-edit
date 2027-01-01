@@ -196,6 +196,10 @@ def bad_checksums(d):
     return sum(1 for _, crc, stored in checksums(d) if crc != stored)
 
 
+def is_text(f):
+    return f.fmt.endswith("s")
+
+
 class Save:
     def __init__(self, path):
         self.path = path
@@ -204,9 +208,12 @@ class Save:
             raise SaveError("not an ADOM save")
 
     def get(self, f):
-        return struct.unpack_from("<" + f.fmt, self.data, f.offset)[0]
+        value = struct.unpack_from("<" + f.fmt, self.data, f.offset)[0]
+        return value.split(b"\0")[0].decode("latin-1") if is_text(f) else value
 
     def set(self, f, value):
+        if is_text(f):
+            value = value.encode("latin-1")       # struct pads the rest of the field with zeros
         struct.pack_into("<" + f.fmt, self.data, f.offset, value)
 
     def num(self, offset, fmt="i"):
@@ -286,7 +293,8 @@ def item(save, pos, slot):
     return {
         "count_field": Field(f"{base} count", pos + 151, "q", 1, 30000) if stackable else None,
         "charges_field": Field(f"{base} charges", pos + 139, "i", 0, 99) if charged else None,
-        "note": bytes(d[pos + 70:pos + 95]).split(b"\0")[0].decode("latin-1"),   # written in game
+        "note": bytes(d[pos + 70:pos + 91]).split(b"\0")[0].decode("latin-1"),   # written in game
+        "note_field": Field(f"{base} note", pos + 70, "21s", 0, 20),     # 20 chars + terminating zero
         "slot": slot, "name": name, "count": struct.unpack_from("<q", d, pos + 151)[0],
         "blessing": BLESSINGS.get(i(36), str(i(36))), "blessing_known": bool(i(16)),
         "identified": bool(i(12)),
@@ -476,7 +484,10 @@ def load(slot):
 
 def set_change(save, changes, f, value):
     """Record one edit in changes ({Field: value}); keeps each max >= its current value."""
-    if not f.low <= value <= f.high:
+    if is_text(f):
+        if len(value) > f.high or any(not 32 <= ord(c) <= 126 for c in value):
+            raise SaveError(f"{f.label}: at most {f.high} plain characters (letters, digits, punctuation).")
+    elif not f.low <= value <= f.high:
         raise SaveError(f"{f.label} must be {f.low} to {f.high}.")
     if value == save.get(f):
         changes.pop(f, None)
