@@ -323,19 +323,16 @@ class Details(Screen):
                                 classes="section")
                     yield ClickTable(id="spells", cursor_type="cell", zebra_stripes=True)
             with TabPane("Inventory", id="tab-inventory"):
-                with VerticalScroll():
-                    yield Label("Read-only. Shows the true item, even when the game hasn't told you yet.",
-                                classes="note")
-                    yield DataTable(id="inventory", cursor_type="row", zebra_stripes=True)
+                yield Label("Read-only. Shows the true item, even when the game hasn't told you yet.",
+                            classes="note")
+                yield DataTable(id="inventory", cursor_type="row", zebra_stripes=True, classes="full")
             with TabPane("Kills", id="tab-kills"):
-                with VerticalScroll():
-                    yield Static(id="kill-summary", classes="section")
-                    yield DataTable(id="kills", cursor_type="row", zebra_stripes=True)
+                yield Static(id="kill-summary", classes="section")
+                yield DataTable(id="kills", cursor_type="row", zebra_stripes=True, classes="full")
             with TabPane("Condition", id="tab-condition"):
-                with VerticalScroll():
-                    yield Label("Read-only. Meanings come from savadomer's notes and are not all "
-                                "checked against the game.", classes="note")
-                    yield DataTable(id="condition", cursor_type="row", zebra_stripes=True)
+                yield Label("Read-only. Meanings come from savadomer's notes and are not all "
+                            "checked against the game.", classes="note")
+                yield DataTable(id="condition", cursor_type="row", zebra_stripes=True, classes="full")
         with Horizontal(classes="buttons"):
             if self.editable:
                 yield Button("Save", id="save", variant="success")
@@ -549,6 +546,8 @@ class Manager(App):
     TabbedContent { height: 1fr; }
     TabPane { height: 1fr; padding: 0; }
     TabPane > VerticalScroll { height: 1fr; }
+    VerticalScroll > DataTable { max-height: 1000; }     /* only the tab scrolls, not each table */
+    DataTable.full { height: 1fr; margin-bottom: 0; }     /* a tab's only table: it owns both scrollbars */
     .section { padding: 1 1 0 1; text-style: bold; }
     .note { padding: 1 1 0 1; color: $text-muted; }
     #intrinsics-pending { padding: 0 1; }
