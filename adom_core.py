@@ -254,6 +254,13 @@ ITEM_SIZE = 231
 BLESSINGS = {0: "cursed", 1: "uncursed", 2: "blessed"}
 SUFFIXES = {14: "of mayhem", 16: "of hunting"}      # weapon suffix ids seen so far
 ATTR_SHORT = ["St", "Le", "Wi", "Dx", "To", "Ch", "Ap", "Ma", "Pe"]
+# Editing is limited to fields the game itself changes in place (checked by comparing saves):
+# the count of stackable items and the charges of wands and fletchery sets.
+STACKABLE = ("arrow", "quarrel", "sling bullet", "potion", "scroll", "gold piece", "key",
+             "wooden stick", "iron ration", "bone", "fortune cookie", "berzio")
+CHARGED = ("wand of", "fletchery set")
+UNIQUE = ("papyrus scroll", "scroll of informatiom", "scroll of warning")    # quest scrolls: never stack
+CORRUPTED_FLAG = 4759605     # set by the game when a save fails its checks (hidden bad luck)
 # GIVD: for each of the 15 slots a u32 flag (1 = an item follows), then the pack count
 # and the pack items. Item offsets below were matched against the in-game screens.
 
@@ -273,7 +280,12 @@ def item(save, pos, slot):
         bonus = f"{i(dmg):+d}" if dice and i(dmg) else ("" if dice else f"{i(dmg):+d}")
         return f"({i(hit):+d}, {dice}{bonus})"
     attr, amount = i(143), i(147)
+    base = names.ITEMS[kind] if 0 <= kind < len(names.ITEMS) else ""
+    stackable = slot in ("", "Missiles") and any(w in base for w in STACKABLE) and base not in UNIQUE
+    charged = base.startswith(CHARGED)
     return {
+        "count_field": Field(f"{base} count", pos + 151, "q", 1, 30000) if stackable else None,
+        "charges_field": Field(f"{base} charges", pos + 139, "i", 0, 99) if charged else None,
         "slot": slot, "name": name, "count": struct.unpack_from("<q", d, pos + 151)[0],
         "blessing": BLESSINGS.get(i(36), str(i(36))), "blessing_known": bool(i(16)),
         "identified": bool(i(12)),
@@ -351,6 +363,7 @@ def condition(save):
     seconds = save.num(PLAY_TIME)
     rows.append(("Play time", f"{seconds // 3600} h {seconds // 60 % 60} min"))
     gift = save.num(CROWNING_GIFT)
+    rows.append(("Save marked corrupted", "YES (hidden bad luck)" if save.num(CORRUPTED_FLAG) else "no"))
     rows.append(("Crowned", "yes" if save.num(IS_CROWNED) else "no"))
     rows.append(("Crowning gift", names.ITEMS[gift] if 0 <= gift < len(names.ITEMS) else str(gift)))
     omen = save.num(BIRTH_OMEN)

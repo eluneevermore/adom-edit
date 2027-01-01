@@ -296,6 +296,7 @@ class Details(Screen):
         super().__init__()
         self.save, self.editable, self.changes = save, editable, {}
         self.skills, self.weapons, self.spells = core.skills(save), core.weapon_skills(save), core.spells(save)
+        self.items = core.inventory(save)
 
     def compose(self) -> ComposeResult:
         s = self.save
@@ -327,11 +328,13 @@ class Details(Screen):
                                 classes="section")
                     yield ClickTable(id="spells", cursor_type="cell", zebra_stripes=True)
             with TabPane("Inventory", id="tab-inventory"):
-                yield Label("Read-only. Shows the true item and status, even when the game hasn't told you yet. "
+                yield Label(("Click a count or charges value to edit it (stackable items and wands only). "
+                             if self.editable else "") +
+                            "Shows the true item and status, even when the game hasn't told you yet. "
                             "Colours as in game (blessed green, uncursed teal, cursed red); "
                             "italic = status still hidden in game.",
                             classes="note")
-                yield DataTable(id="inventory", cursor_type="row", zebra_stripes=True, classes="full")
+                yield ClickTable(id="inventory", cursor_type="cell", zebra_stripes=True, classes="full")
             with TabPane("Kills", id="tab-kills"):
                 yield Static(id="kill-summary", classes="section")
                 yield DataTable(id="kills", cursor_type="row", zebra_stripes=True, classes="full")
@@ -388,18 +391,20 @@ class Details(Screen):
         if not self.spells:
             spells.add_row("(none)", "", "", "")
         inventory = self.query_one("#inventory", DataTable)
-        inventory.add_columns("Slot", "Item", "Count", "Status", "Melee", "Missile", "[DV, PV]",
-                              "Charges", "Bonus", "Notes")
-        for it in core.inventory(self.save):
+        for label, key in (("Slot", "slot"), ("Item", "label"), ("Count", "count"), ("Status", "status"),
+                           ("Melee", "melee"), ("Missile", "missile"), ("[DV, PV]", "dvpv"),
+                           ("Charges", "charges"), ("Bonus", "bonus"), ("Notes", "notes")):
+            inventory.add_column(label, key=key)
+        for n, it in enumerate(self.items):
             notes = [] if it["identified"] else ["unidentified"]
             if not it["blessing_known"]:
                 notes.append("status hidden")
             style = BLESSING_COLORS.get(it["blessing"], "") + ("" if it["blessing_known"] else " italic")
-            inventory.add_row(it["slot"], Text(it["name"], style=style), it["count"],
+            inventory.add_row(it["slot"], Text(it["name"], style=style), self.item_cell(it, "count"),
                               Text(it["blessing"], style=style),
                               plain(it["melee"]), plain(it["missile"]),
                               "" if it["dv_pv"] == "[+0, +0]" else it["dv_pv"],
-                              it["charges"] or "", it["bonus"], ", ".join(notes))
+                              self.item_cell(it, "charges"), it["bonus"], ", ".join(notes), key=str(n))
         first, killed = core.kills(self.save)
         total = sum(count for _, count in killed)
         self.query_one("#kill-summary", Static).update(
@@ -433,6 +438,13 @@ class Details(Screen):
             core.set_change(self.save, self.changes, core.INTRINSIC_FLAGS, flags)
             self.redraw()
 
+    def item_cell(self, it, what):
+        """Count or charges: editable ones go through cell() so pending edits show."""
+        f = it[f"{what}_field"]
+        if f:
+            return self.cell(f)
+        return it[what] if what == "count" else (it["charges"] or "")
+
     def cell(self, f):
         old = self.save.get(f)
         if f in self.changes:
@@ -447,6 +459,11 @@ class Details(Screen):
         other = self.query_one("#other", DataTable)
         for i, (f,) in enumerate(core.OTHER_ROWS):
             other.update_cell(str(i), "value", self.cell(f))
+        inventory = self.query_one("#inventory", DataTable)
+        for n, it in enumerate(self.items):
+            for what in ("count", "charges"):
+                if it[f"{what}_field"]:
+                    inventory.update_cell(str(n), what, self.cell(it[f"{what}_field"]))
         skills = self.query_one("#skills", DataTable)
         for i, (_, value) in enumerate(self.skills):
             skills.update_cell(str(i), "value", self.cell(value))
@@ -476,6 +493,13 @@ class Details(Screen):
             self.edit(core.ATTR_ROWS[int(key)][1 if column == "max" else 0])
         elif table == "other":
             self.edit(core.OTHER_ROWS[int(key)][0])
+        elif table == "inventory" and column in ("count", "charges"):
+            f = self.items[int(key)][f"{column}_field"]
+            if f:
+                self.edit(f)
+            else:
+                self.notify("Only stackable items (count) and wands or fletchery sets (charges) "
+                            "can be edited.", severity="warning")
         elif table == "skills" and column == "value":
             self.edit(self.skills[int(key)][1])
         elif table == "weapons" and column in ("level", "hits"):

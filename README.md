@@ -42,11 +42,11 @@ Click a row to open that character. `a` turns autosave capture on or off: while 
 
 - **Stats** (editable): attributes (current, max, training marks), alignment stones, piety for each god, base speed, base HP and PP, carrying capacity, and intrinsics.
 - **Skills & spells** (editable): skills (Alertness, Climbing, Healing...) with their values (0 to 100); weapon skill levels and hits, with the hits needed for the next level; spells with memory, level and progress to the next level. Click a skill value, weapon level or hits, spell memory or spell level to change it. Skills whose names are not yet known show as `skill #<id>`.
-- **Inventory**: equipped items by slot, then the pack, with count, blessed/uncursed/cursed, melee and missile bonuses, [DV, PV], charges and attribute bonuses. It shows the true item and status even when the game hasn't revealed them ("unidentified", "status hidden"). Items are coloured as in the game (blessed green, uncursed teal, cursed red), in italics when the status is still hidden in game.
+- **Inventory** (count and charges editable): equipped items by slot, then the pack, with count, blessed/uncursed/cursed, melee and missile bonuses, [DV, PV], charges and attribute bonuses. It shows the true item and status even when the game hasn't revealed them ("unidentified", "status hidden"). Items are coloured as in the game (blessed green, uncursed teal, cursed red), in italics when the status is still hidden in game.
 - **Kills**: first kill, total kills, and the count for every monster type, most killed first.
 - **Condition**: current HP and PP, satiation, poison, blood loss, status effects, age, height, weight, birthday, game and play time, crowning status and the crowning gift, birth omen, starting piety, corruption points, cats killed and more. These come from savadomer's notes and are not all checked against the game.
 
-Inventory, Kills and Condition are read-only.
+Kills and Condition are read-only. In Inventory only two things can be edited, and only where the game changes them itself: the count of stackable items (arrows, potions, scrolls, gold, keys, sticks, food) and the charges of wands and fletchery sets. Comparing real saves showed these are the only bytes the game touches when you shoot an arrow or zap a wand.
 
 On the Stats tab, below the tables, is the **intrinsics** list (fire resistance, lucky, see invisible and so on). The ones the character has are ticked in green. Click one to add or remove it.
 
@@ -57,6 +57,7 @@ Click a value to edit it. Changed values show in yellow as `old → new`. Save `
 - Edit only while ADOM is closed or at its main menu. If the `.svg` is missing (ADOM has the game open), nothing is written.
 - Every save first makes an `edit backup <date time>` of the character. Only the newest 3 edit backups are kept. Your own backups are never removed automatically.
 - After writing, the app reads the file back and checks the values and every checksum. If anything is off, it restores the edit backup.
+- The Condition tab shows "Save marked corrupted". It should always be "no".
 - Checksums must be right. A save with bad checksums is marked as corrupted, and the game then secretly adds a large curse (bad luck).
 - Raising an attribute above its max also raises the max, and the game's attribute change history is updated to match.
 - Turn off Steam Cloud if it overwrites reloaded or edited saves.
